@@ -8,10 +8,11 @@
     "identity",
     "offscreen",
     "storage",
-    "tabCapture"
+    "tabCapture",
+    "tts"
   ],
   "oauth2": {
-    "client_id": "YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+    "client_id": "551920193467-6voav835vh11ctqm8f66gc0585r9r8sj.apps.googleusercontent.com",
     "scopes": [
       "openid",
       "email",
@@ -20,7 +21,8 @@
   },
   "host_permissions": [
     "https://meet.google.com/*",
-    "http://localhost:8080/*"
+    "http://localhost:8080/*",
+    "http://localhost:8081/*"
   ],
   "background": {
     "service_worker": "assets/background.js",

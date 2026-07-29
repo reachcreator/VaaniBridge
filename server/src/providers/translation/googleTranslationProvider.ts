@@ -36,4 +36,8 @@ export class GoogleTranslationProvider implements TranslationProvider {
       glossary_terms: []
     };
   }
+
+  async dispose(): Promise<void> {
+    return;
+  }
 }

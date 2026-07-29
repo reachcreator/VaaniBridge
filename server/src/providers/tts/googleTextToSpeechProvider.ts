@@ -9,7 +9,7 @@ export class GoogleTextToSpeechProvider implements TextToSpeechProvider {
 
   constructor(private readonly env: AppEnv) {}
 
-  async synthesize(input: TranslationEvent): Promise<{ audioBase64: string; mimeType: "audio/mpeg" }> {
+  async synthesize(input: TranslationEvent) {
     const [response] = await this.client.synthesizeSpeech({
       input: { text: input.translated_text },
       voice: {
@@ -28,8 +28,13 @@ export class GoogleTextToSpeechProvider implements TextToSpeechProvider {
       : Buffer.from(audioBuffer ?? "").toString("base64");
 
     return {
+      playbackMode: "audio" as const,
       audioBase64,
-      mimeType: "audio/mpeg"
+      mimeType: "audio/mpeg" as const
     };
+  }
+
+  async dispose(): Promise<void> {
+    return;
   }
 }

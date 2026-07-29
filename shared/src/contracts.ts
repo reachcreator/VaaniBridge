@@ -46,8 +46,10 @@ export interface TranslationEvent extends BaseRealtimeEvent {
 export interface TtsReadyEvent extends BaseRealtimeEvent {
   event_type: "tts.ready";
   translated_text: string;
-  audio_base64: string;
-  mime_type: "audio/mpeg";
+  playback_mode: "audio" | "browser";
+  audio_base64?: string;
+  mime_type?: "audio/mpeg";
+  fallback_message?: string;
 }
 
 export interface SessionStateEvent extends BaseRealtimeEvent {

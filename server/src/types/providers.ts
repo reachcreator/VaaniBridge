@@ -16,12 +16,23 @@ export interface SpeechToTextProvider {
 }
 
 export interface TranslationProvider {
-  translateFinalSegment(input: TranscriptEvent): Promise<TranslationEvent>;
+  translateFinalSegment(
+    input: TranscriptEvent,
+    options?: {
+      onDelay?(message: string): void;
+    }
+  ): Promise<TranslationEvent>;
+  dispose(): Promise<void>;
+}
+
+export interface TextToSpeechResult {
+  playbackMode: "audio" | "browser";
+  audioBase64?: string;
+  mimeType?: "audio/mpeg";
+  fallbackMessage?: string;
 }
 
 export interface TextToSpeechProvider {
-  synthesize(input: TranslationEvent): Promise<{
-    audioBase64: string;
-    mimeType: "audio/mpeg";
-  }>;
+  synthesize(input: TranslationEvent): Promise<TextToSpeechResult>;
+  dispose(): Promise<void>;
 }

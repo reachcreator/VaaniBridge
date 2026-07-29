@@ -3,15 +3,27 @@ import websocket from "@fastify/websocket";
 import type { FastifyInstance } from "fastify";
 
 import type { AppEnv } from "../config/env";
+import {
+  buildSpeechToTextProvider,
+  buildTextToSpeechProvider,
+  buildTranslationProvider
+} from "../adapters/providerFactory";
 import { verifyFirebaseTokenString } from "../services/firebaseAuth";
 import { SessionCoordinator } from "../services/sessionCoordinator";
-import type { SpeechToTextProvider, TextToSpeechProvider, TranslationProvider } from "../types/providers";
 
 export interface RealtimeRouteDependencies {
   env: AppEnv;
-  sttProvider: SpeechToTextProvider;
-  translationProvider: TranslationProvider;
-  ttsProvider: TextToSpeechProvider;
+}
+
+interface AuthMessage {
+  type: "auth";
+  token?: string | null;
+}
+
+interface AuthAckMessage {
+  type: "auth.ok" | "auth.error";
+  detail?: string;
+  guest?: boolean;
 }
 
 export async function registerRealtimeRoutes(
@@ -26,24 +38,69 @@ export async function registerRealtimeRoutes(
       { websocket: true },
       (socket) => {
         let authenticatedUserId: string | null = null;
+        let authResolved = false;
         const send = (event: RealtimeEvent) => {
           socket.send(JSON.stringify(createEnvelope(event, "server_event")));
         };
+        const sendAuth = (event: AuthAckMessage) => {
+          socket.send(JSON.stringify(event));
+        };
 
         const coordinator = new SessionCoordinator({
-          sttProvider: deps.sttProvider,
-          translationProvider: deps.translationProvider,
-          ttsProvider: deps.ttsProvider,
+          sttProvider: buildSpeechToTextProvider(deps.env),
+          translationProvider: buildTranslationProvider(deps.env, app.log),
+          ttsProvider: buildTextToSpeechProvider(deps.env),
           send,
-          logger: app.log
+          logger: app.log,
+          translationBatchIntervalMs: deps.env.TRANSLATION_BATCH_INTERVAL_MS
         });
 
-        void coordinator.attachStream();
+        const streamReady = coordinator.attachStream().catch((error) => {
+          app.log.error({ err: error }, "failed to attach speech-to-text stream");
+          send({
+            session_id: "stream-setup",
+            segment_id: "stream-setup-error",
+            sequence_number: 0,
+            event_type: "session.error",
+            source_language: "en",
+            target_language: "hi",
+            created_at: new Date().toISOString(),
+            message: "Speech recognition could not start.",
+            code: "STT_STREAM_FAILED"
+          });
+          throw error;
+        });
 
         socket.on("message", async (rawMessage: Buffer) => {
-          const message = JSON.parse(rawMessage.toString()) as SessionEnvelope | { type: "auth"; token: string };
+          const message = JSON.parse(rawMessage.toString()) as SessionEnvelope | AuthMessage;
           if ("type" in message && message.type === "auth") {
-            authenticatedUserId = await verifyFirebaseTokenString(message.token);
+            if (message.token) {
+              try {
+                authenticatedUserId = await verifyFirebaseTokenString(message.token);
+                authResolved = true;
+                sendAuth({ type: "auth.ok" });
+              } catch {
+                sendAuth({ type: "auth.error", detail: "Google sign-in verification failed." });
+                socket.close();
+              }
+              return;
+            }
+
+            if (deps.env.NODE_ENV !== "production" && deps.env.ALLOW_UNAUTHENTICATED_DEV) {
+              authenticatedUserId = "dev-guest";
+              authResolved = true;
+              sendAuth({ type: "auth.ok", guest: true, detail: "Development guest mode enabled." });
+              return;
+            }
+
+            sendAuth({ type: "auth.error", detail: "Sign in is required before starting translation." });
+            socket.close();
+            return;
+          }
+
+          if (!authResolved) {
+            sendAuth({ type: "auth.error", detail: "Authentication did not finish before audio streaming began." });
+            socket.close();
             return;
           }
 
@@ -64,6 +121,7 @@ export async function registerRealtimeRoutes(
           }
 
           if (message.payload.event_type === "audio.chunk") {
+            await streamReady;
             await coordinator.start(message.payload.session_id);
             await coordinator.ingest(message.payload);
           }

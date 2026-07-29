@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
 import { z } from "zod";
 
 const envSchema = z.object({
@@ -20,14 +23,24 @@ const envSchema = z.object({
   DEEPGRAM_MODEL: z.string().min(1).default("nova-3"),
   DEEPGRAM_LANGUAGE: z.string().min(1).default("en"),
   DEEPGRAM_ENDPOINTING_MS: z.coerce.number().int().positive().default(300),
-  GOOGLE_TRANSLATION_PROJECT_ID: z.string().min(1),
-  GOOGLE_TRANSLATION_LOCATION: z.string().min(1),
-  GOOGLE_TRANSLATION_SOURCE_LANGUAGE: z.literal("en"),
-  GOOGLE_TRANSLATION_TARGET_LANGUAGE: z.literal("hi"),
-  GOOGLE_TTS_LANGUAGE_CODE: z.string().min(1),
-  GOOGLE_TTS_VOICE_NAME: z.string().min(1),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().min(1).default("gemini-2.5-flash"),
+  GEMINI_MAX_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().max(4).default(4),
+  TRANSLATION_BATCH_INTERVAL_MS: z.coerce.number().int().positive().default(12000),
+  TRANSLATION_MAX_RETRIES: z.coerce.number().int().positive().default(3),
+  GOOGLE_TRANSLATION_PROJECT_ID: z.string().min(1).optional(),
+  GOOGLE_TRANSLATION_LOCATION: z.string().min(1).optional(),
+  GOOGLE_TRANSLATION_SOURCE_LANGUAGE: z.literal("en").optional(),
+  GOOGLE_TRANSLATION_TARGET_LANGUAGE: z.literal("hi").optional(),
+  GOOGLE_TTS_LANGUAGE_CODE: z.string().min(1).optional(),
+  GOOGLE_TTS_VOICE_NAME: z.string().min(1).optional(),
   GOOGLE_TTS_AUDIO_ENCODING: z.enum(["MP3"]).default("MP3"),
   GOOGLE_TTS_SPEAKING_RATE: z.coerce.number().positive().default(1),
+  ELEVENLABS_API_KEY: z.string().min(1).optional(),
+  ELEVENLABS_VOICE_ID: z.string().min(1).optional(),
+  ELEVENLABS_MODEL_ID: z.string().min(1).default("eleven_flash_v2_5"),
+  ELEVENLABS_OUTPUT_FORMAT: z.string().min(1).default("mp3_44100_128"),
+  ELEVENLABS_LANGUAGE_CODE: z.string().min(1).default("hi"),
   WEBSOCKET_PATH: z.string().startsWith("/").default("/v1/realtime"),
   MAX_AUDIO_CHUNK_BYTES: z.coerce.number().int().positive().default(65536),
   MAX_SESSION_MINUTES: z.coerce.number().int().positive().default(60),
@@ -42,19 +55,89 @@ const envSchema = z.object({
   STORE_TRANSCRIPTS_BY_DEFAULT: z.coerce.boolean().default(false),
   TRANSCRIPT_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   REDACT_TRANSCRIPT_CONTENT_IN_LOGS: z.coerce.boolean().default(true),
+  ALLOW_UNAUTHENTICATED_DEV: z.coerce.boolean().default(true),
   ENABLE_PROVIDER_FALLBACK: z.coerce.boolean().default(false),
   STT_PROVIDER_MODE: z.enum(["mock", "deepgram"]).default("mock"),
-  TRANSLATION_PROVIDER_MODE: z.enum(["mock", "google"]).default("mock"),
-  TTS_PROVIDER_MODE: z.enum(["mock", "google"]).default("mock")
+  TRANSLATION_PROVIDER_MODE: z.enum(["mock", "google", "gemini"]).default("mock"),
+  TTS_PROVIDER_MODE: z.enum(["mock", "google", "elevenlabs", "browser"]).default("mock")
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
 
 let cachedEnv: AppEnv | undefined;
 
+function loadEnvFile(filePath: string): void {
+  if (!existsSync(filePath)) {
+    return;
+  }
+
+  const fileContents = readFileSync(filePath, "utf8");
+  for (const rawLine of fileContents.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+
+    const separatorIndex = line.indexOf("=");
+    if (separatorIndex < 0) {
+      continue;
+    }
+
+    const key = line.slice(0, separatorIndex).trim();
+    const value = line.slice(separatorIndex + 1).trim().replace(/^['"]|['"]$/gu, "");
+
+    if (!(key in process.env)) {
+      process.env[key] = value;
+    }
+  }
+}
+
+function findUpward(startDir: string, fileName: string): string | null {
+  let currentDir = startDir;
+
+  while (true) {
+    const candidate = resolve(currentDir, fileName);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+
+    const parentDir = dirname(currentDir);
+    if (parentDir === currentDir) {
+      return null;
+    }
+
+    currentDir = parentDir;
+  }
+}
+
+function loadLocalEnvFiles(): void {
+  const cwd = process.cwd();
+  const envPath = findUpward(cwd, ".env");
+  const envLocalPath = findUpward(cwd, ".env.local");
+
+  if (envPath) {
+    loadEnvFile(envPath);
+  }
+
+  if (envLocalPath) {
+    loadEnvFile(envLocalPath);
+  }
+}
+
 export function getEnv(): AppEnv {
   if (!cachedEnv) {
-    cachedEnv = envSchema.parse(process.env);
+    loadLocalEnvFiles();
+
+    const parsed = envSchema.safeParse(process.env);
+    if (!parsed.success) {
+      const missingKeys = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
+      throw new Error(
+        `Invalid server environment configuration. Missing or invalid: ${missingKeys}. ` +
+        "Create a repo-root .env file from env.example and try again."
+      );
+    }
+
+    cachedEnv = parsed.data;
   }
 
   return cachedEnv;

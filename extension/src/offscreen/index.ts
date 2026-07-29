@@ -1,4 +1,11 @@
-import { createBaseEvent, createEnvelope, type AudioChunkEvent, type SessionEnvelope, type SessionStateEvent } from "@vaanibridge/shared";
+import {
+  createBaseEvent,
+  createEnvelope,
+  type AudioChunkEvent,
+  type SessionEnvelope,
+  type SessionStateEvent,
+  type TtsReadyEvent
+} from "@vaanibridge/shared";
 
 import { extensionEnv } from "../lib/env";
 import type { OffscreenControlMessage, SessionStatusMessage } from "../lib/messages";
@@ -9,27 +16,150 @@ let processor: ScriptProcessorNode | null = null;
 let websocket: WebSocket | null = null;
 let sequenceNumber = 0;
 let sessionId = "";
+let currentAudio: HTMLAudioElement | null = null;
+let processingPlayback = false;
+const playbackQueue: TtsReadyEvent[] = [];
+const seenPlaybackSegments = new Set<string>();
 
-function openRealtimeSocket(idToken: string | null): WebSocket {
+interface SocketConnection {
+  socket: WebSocket;
+  authReady: Promise<void>;
+}
+
+interface AuthSocketMessage {
+  type: "auth.ok" | "auth.error";
+  detail?: string;
+}
+
+function isAuthSocketMessage(payload: SessionEnvelope | AuthSocketMessage): payload is AuthSocketMessage {
+  return "type" in payload && (payload.type === "auth.ok" || payload.type === "auth.error");
+}
+
+function openRealtimeSocket(idToken: string | null): SocketConnection {
   const socket = new WebSocket(`${extensionEnv.apiBaseUrl.replace("http", "ws")}${extensionEnv.websocketPath}`);
+  let resolveAuth: (() => void) | null = null;
+  let rejectAuth: ((reason?: Error) => void) | null = null;
+  const authReady = new Promise<void>((resolve, reject) => {
+    resolveAuth = resolve;
+    rejectAuth = reject;
+  });
 
   socket.addEventListener("open", () => {
-    if (idToken) {
-      socket.send(JSON.stringify({ type: "auth", token: idToken }));
-    }
+    socket.send(JSON.stringify({ type: "auth", token: idToken ?? null }));
   });
 
   socket.addEventListener("message", (event) => {
-    const envelope = JSON.parse(event.data) as SessionEnvelope;
+    const payload = JSON.parse(event.data) as SessionEnvelope | AuthSocketMessage;
+
+    if (isAuthSocketMessage(payload)) {
+      if (payload.type === "auth.ok") {
+        resolveAuth?.();
+        return;
+      }
+
+      rejectAuth?.(new Error(payload.detail ?? "Authentication failed."));
+      void chrome.runtime.sendMessage({
+        type: "session.status",
+        status: "error",
+        detail: payload.detail ?? "Authentication failed."
+      } satisfies SessionStatusMessage);
+      return;
+    }
+
+    const envelope = payload;
     void chrome.runtime.sendMessage(envelope.payload);
 
-    if (envelope.payload.event_type === "tts.ready" && envelope.payload.audio_base64) {
-      const audio = new Audio(`data:${envelope.payload.mime_type};base64,${envelope.payload.audio_base64}`);
-      void audio.play();
+    if (envelope.payload.event_type === "tts.ready") {
+      enqueuePlayback(envelope.payload);
     }
   });
 
-  return socket;
+  socket.addEventListener("close", () => {
+    rejectAuth?.(new Error("Realtime connection closed."));
+  });
+
+  socket.addEventListener("error", () => {
+    rejectAuth?.(new Error("Realtime connection error."));
+  });
+
+  return { socket, authReady };
+}
+
+function enqueuePlayback(event: TtsReadyEvent): void {
+  if (event.session_id !== sessionId || seenPlaybackSegments.has(event.segment_id)) {
+    return;
+  }
+
+  seenPlaybackSegments.add(event.segment_id);
+  playbackQueue.push(event);
+  void processPlaybackQueue();
+}
+
+async function processPlaybackQueue(): Promise<void> {
+  if (processingPlayback) {
+    return;
+  }
+
+  processingPlayback = true;
+
+  try {
+    while (playbackQueue.length > 0) {
+      const event = playbackQueue.shift();
+      if (!event) {
+        continue;
+      }
+
+      if (event.playback_mode === "browser" || !event.audio_base64 || !event.mime_type) {
+        await speakWithBrowserTts(event.translated_text);
+        continue;
+      }
+
+      await playAudioClip(`data:${event.mime_type};base64,${event.audio_base64}`);
+    }
+  } finally {
+    processingPlayback = false;
+  }
+}
+
+async function playAudioClip(source: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const audio = new Audio(source);
+    currentAudio = audio;
+
+    audio.addEventListener("ended", () => {
+      currentAudio = null;
+      resolve();
+    }, { once: true });
+    audio.addEventListener("error", () => {
+      currentAudio = null;
+      reject(new Error("Audio playback failed."));
+    }, { once: true });
+
+    void audio.play().catch((error) => {
+      currentAudio = null;
+      reject(error);
+    });
+  });
+}
+
+async function speakWithBrowserTts(text: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    chrome.tts.speak(text, {
+      lang: "hi-IN",
+      rate: 1,
+      enqueue: false,
+      onEvent: (event) => {
+        if (event.type === "end" || event.type === "cancelled" || event.type === "interrupted") {
+          resolve();
+          return;
+        }
+
+        if (event.type === "error") {
+          reject(new Error(event.errorMessage ?? "Browser TTS failed."));
+        }
+      }
+    });
+  });
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -43,7 +173,10 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 async function startCapture(streamId: string, idToken: string | null): Promise<void> {
-  websocket = openRealtimeSocket(idToken);
+  const connection = openRealtimeSocket(idToken);
+  websocket = connection.socket;
+  await connection.authReady;
+
   audioContext = new AudioContext();
   const currentAudioContext = audioContext;
 
@@ -93,6 +226,11 @@ async function startCapture(streamId: string, idToken: string | null): Promise<v
 }
 
 async function stopCapture(): Promise<void> {
+  playbackQueue.length = 0;
+  seenPlaybackSegments.clear();
+  currentAudio?.pause();
+  currentAudio = null;
+  chrome.tts.stop();
   processor?.disconnect();
   mediaStream?.getTracks().forEach((track) => track.stop());
   websocket?.close();
@@ -103,10 +241,11 @@ async function stopCapture(): Promise<void> {
   websocket = null;
   audioContext = null;
   sequenceNumber = 0;
+  processingPlayback = false;
 }
 
 chrome.runtime.onMessage.addListener((message: OffscreenControlMessage, _sender, sendResponse) => {
-  void (async () => {
+  (async () => {
     if (message.target !== "offscreen") {
       sendResponse({ ok: true });
       return;
@@ -114,6 +253,8 @@ chrome.runtime.onMessage.addListener((message: OffscreenControlMessage, _sender,
 
     if (message.command === "start") {
       sessionId = message.sessionId ?? "";
+      playbackQueue.length = 0;
+      seenPlaybackSegments.clear();
       await startCapture(message.streamId ?? "", message.idToken ?? null);
       await chrome.runtime.sendMessage({
         type: "session.status",
@@ -166,7 +307,14 @@ chrome.runtime.onMessage.addListener((message: OffscreenControlMessage, _sender,
     }
 
     sendResponse({ ok: true });
-  })();
+  })().catch(async (error: unknown) => {
+    await chrome.runtime.sendMessage({
+      type: "session.status",
+      status: "error",
+      detail: error instanceof Error ? error.message : "Failed to start capture."
+    } satisfies SessionStatusMessage);
+    sendResponse({ ok: false });
+  });
 
   return true;
 });

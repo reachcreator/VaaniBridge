@@ -1,34 +1,180 @@
+import { DeepgramClient, type ListenV1Results } from "@deepgram/sdk";
 import type { AudioChunkEvent, TranscriptEvent } from "@vaanibridge/shared";
 
 import type { AppEnv } from "../../config/env";
 import type { SpeechToTextProvider, SpeechToTextStream, SpeechToTextStreamHandlers } from "../../types/providers";
 
-function makeTranscript(chunk: AudioChunkEvent, transcript: string, eventType: TranscriptEvent["event_type"]): TranscriptEvent {
+const KEEPALIVE_INTERVAL_MS = 5000;
+
+interface LiveSocket {
+  on(event: "message", callback: (message: ListenV1Results | { type: string }) => void): void;
+  on(event: "error", callback: (error: Error) => void): void;
+  connect(): LiveSocket;
+  waitForOpen(): Promise<unknown>;
+  sendMedia(message: ArrayBuffer | ArrayBufferView): void;
+  sendFinalize(message: { type: "Finalize" }): void;
+  sendCloseStream(message: { type: "CloseStream" }): void;
+  sendKeepAlive(message: { type: "KeepAlive" }): void;
+  close(): void;
+}
+
+interface LiveListenClient {
+  listen: {
+    v1: {
+      connect(args: Record<string, unknown>): Promise<LiveSocket>;
+    };
+  };
+}
+
+interface DeepgramSpeechToTextProviderOptions {
+  client?: LiveListenClient;
+}
+
+function toTranscriptEvent(
+  chunk: AudioChunkEvent,
+  text: string,
+  eventType: TranscriptEvent["event_type"],
+  confidence: number,
+  startMs: number,
+  endMs: number,
+  segmentId: string
+): TranscriptEvent {
   return {
-    ...chunk,
+    session_id: chunk.session_id,
+    segment_id: segmentId,
+    sequence_number: chunk.sequence_number,
     event_type: eventType,
-    text: transcript,
-    confidence: eventType === "transcript.final" ? 0.9 : 0.7,
-    start_ms: 0,
-    end_ms: chunk.chunk_duration_ms
+    source_language: "en",
+    target_language: "hi",
+    created_at: new Date().toISOString(),
+    text,
+    confidence,
+    start_ms: startMs,
+    end_ms: endMs
   };
 }
 
 export class DeepgramSpeechToTextProvider implements SpeechToTextProvider {
-  constructor(private readonly env: AppEnv) {}
+  private readonly client: LiveListenClient;
+
+  constructor(
+    private readonly env: AppEnv,
+    options: DeepgramSpeechToTextProviderOptions = {}
+  ) {
+    this.client = options.client ?? new DeepgramClient({ apiKey: env.DEEPGRAM_API_KEY }) as LiveListenClient;
+  }
 
   async createStream(handlers: SpeechToTextStreamHandlers): Promise<SpeechToTextStream> {
     if (!this.env.DEEPGRAM_API_KEY) {
       throw new Error("DEEPGRAM_API_KEY is required when STT_PROVIDER_MODE=deepgram");
     }
 
+    const connection = await this.client.listen.v1.connect({
+      Authorization: `Token ${this.env.DEEPGRAM_API_KEY}`,
+      model: this.env.DEEPGRAM_MODEL,
+      language: this.env.DEEPGRAM_LANGUAGE,
+      encoding: "linear16",
+      channels: 1,
+      sample_rate: 48000,
+      punctuate: true,
+      interim_results: true,
+      endpointing: this.env.DEEPGRAM_ENDPOINTING_MS,
+      smart_format: true
+    });
+
+    let lastChunk: AudioChunkEvent | null = null;
+    let keepAliveTimer: ReturnType<typeof setInterval> | undefined;
+
+    connection.on("message", (message) => {
+      if (message.type !== "Results" || !lastChunk) {
+        return;
+      }
+
+      const alternative = message.channel.alternatives[0];
+      const transcript = alternative?.transcript?.trim();
+      if (!transcript) {
+        return;
+      }
+
+      const startMs = Math.max(0, Math.round(message.start * 1000));
+      const endMs = Math.max(startMs, Math.round((message.start + message.duration) * 1000));
+      const baseSegmentId = [
+        lastChunk.session_id,
+        message.metadata.request_id,
+        startMs,
+        endMs
+      ].join("-");
+
+      if (message.is_final) {
+        handlers.onFinal(
+          toTranscriptEvent(
+            lastChunk,
+            transcript,
+            "transcript.final",
+            alternative.confidence,
+            startMs,
+            endMs,
+            `${baseSegmentId}-final`
+          )
+        );
+        return;
+      }
+
+      handlers.onInterim(
+        toTranscriptEvent(
+          lastChunk,
+          transcript,
+          "transcript.interim",
+          alternative.confidence,
+          startMs,
+          endMs,
+          `${baseSegmentId}-interim`
+        )
+      );
+    });
+
+    connection.on("error", (error) => {
+      handlers.onError(error);
+    });
+
+    connection.connect();
+    await connection.waitForOpen();
+
+    keepAliveTimer = setInterval(() => {
+      try {
+        connection.sendKeepAlive({ type: "KeepAlive" });
+      } catch (error) {
+        if (error instanceof Error) {
+          handlers.onError(error);
+        }
+      }
+    }, KEEPALIVE_INTERVAL_MS);
+
     return {
       async pushChunk(chunk: AudioChunkEvent) {
-        handlers.onInterim(makeTranscript(chunk, `Deepgram interim ${chunk.sequence_number}`, "transcript.interim"));
-        handlers.onFinal(makeTranscript(chunk, `Deepgram final ${chunk.sequence_number}`, "transcript.final"));
+        lastChunk = chunk;
+        const audioBuffer = Buffer.from(chunk.audio_base64, "base64");
+        connection.sendMedia(audioBuffer);
       },
       async close() {
-        return;
+        if (keepAliveTimer) {
+          clearInterval(keepAliveTimer);
+          keepAliveTimer = undefined;
+        }
+
+        try {
+          connection.sendFinalize({ type: "Finalize" });
+        } catch {
+          // The socket may already be closed during teardown.
+        }
+
+        try {
+          connection.sendCloseStream({ type: "CloseStream" });
+        } catch {
+          // The socket may already be closed during teardown.
+        }
+
+        connection.close();
       }
     };
   }

@@ -16,6 +16,7 @@
     "@fastify/websocket": "^11.0.2",
     "@google-cloud/text-to-speech": "^6.1.0",
     "@google-cloud/translate": "^8.5.0",
+    "@google/genai": "^2.13.0",
     "@vaanibridge/shared": "0.1.0",
     "fastify": "^5.4.0",
     "firebase-admin": "^13.4.0",

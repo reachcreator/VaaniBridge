@@ -8,6 +8,11 @@ describe("App", () => {
     const listeners = new Set<(message: unknown) => void>();
     Object.assign(globalThis, {
       chrome: {
+        storage: {
+          local: {
+            get: async () => ({})
+          }
+        },
         runtime: {
           onMessage: {
             addListener(listener: (message: unknown) => void) {
@@ -22,6 +27,7 @@ describe("App", () => {
     });
 
     render(<App />);
-    expect(screen.getByText(/no raw audio storage/i)).toBeTruthy();
+    expect(screen.getByText(/before you start/i)).toBeTruthy();
+    expect(screen.getByText(/open the active google meet tab/i)).toBeTruthy();
   });
 });

@@ -5,6 +5,20 @@ import type { OffscreenControlMessage, RuntimeMessage } from "../lib/messages";
 
 let activeSessionId: string | null = null;
 
+async function persistPopupState(partial: {
+  status?: "idle" | "starting" | "running" | "paused" | "stopped" | "error";
+  detail?: string;
+  lastEnglish?: string;
+  lastHindi?: string;
+}): Promise<void> {
+  await chrome.storage.local.set({
+    ...(partial.status ? { popupStatus: partial.status } : {}),
+    ...(partial.detail ? { popupDetail: partial.detail } : {}),
+    ...(partial.lastEnglish !== undefined ? { popupLastEnglish: partial.lastEnglish } : {}),
+    ...(partial.lastHindi !== undefined ? { popupLastHindi: partial.lastHindi } : {})
+  });
+}
+
 async function ensureOffscreenDocument(): Promise<void> {
   if (await chrome.offscreen.hasDocument()) {
     return;
@@ -26,26 +40,99 @@ async function getActiveMeetTab(): Promise<chrome.tabs.Tab> {
   return tab;
 }
 
+async function stopExistingSession(): Promise<void> {
+  if (!activeSessionId) {
+    return;
+  }
+
+  await chrome.runtime.sendMessage({
+    target: "offscreen",
+    command: "stop",
+    sessionId: activeSessionId
+  } satisfies OffscreenControlMessage);
+
+  activeSessionId = null;
+}
+
+async function ensureTabIsNotAlreadyCaptured(tabId: number): Promise<void> {
+  const capturedTabs = await new Promise<chrome.tabCapture.CaptureInfo[]>((resolve) => {
+    chrome.tabCapture.getCapturedTabs((entries) => {
+      resolve(entries ?? []);
+    });
+  });
+  const conflictingCapture = capturedTabs.find((entry) => entry.tabId === tabId && (entry.status === "active" || entry.status === "pending"));
+
+  if (conflictingCapture) {
+    throw new Error(
+      "This Google Meet tab is already being captured by Chrome. Stop any screen share or previous VaaniBridge session, then try again."
+    );
+  }
+}
+
 async function notifyPopup(message: RuntimeMessage): Promise<void> {
-  await chrome.runtime.sendMessage(message);
+  if (message.type === "session.status") {
+    await persistPopupState({
+      status: message.status,
+      detail: message.detail
+    });
+  }
+
+  if (message.type === "overlay.caption") {
+    await persistPopupState({
+      lastEnglish: message.english,
+      lastHindi: message.hindi ?? ""
+    });
+  }
+
+  try {
+    await chrome.runtime.sendMessage(message);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("Receiving end does not exist")) {
+      return;
+    }
+
+    throw error;
+  }
+}
+
+async function notifyCaption(english: string, hindi = ""): Promise<void> {
+  await notifyPopup({
+    type: "overlay.caption",
+    english,
+    ...(hindi ? { hindi } : {})
+  });
 }
 
 async function sendToContent(tabId: number, event: RealtimeEvent): Promise<void> {
   if (event.event_type === "transcript.final") {
-    await chrome.tabs.sendMessage(tabId, {
-      type: "overlay.caption",
-      english: event.text,
-      latencyLabel: `${event.sequence_number}`
-    });
+    await notifyCaption(event.text);
+    try {
+      await chrome.tabs.sendMessage(tabId, {
+        type: "overlay.caption",
+        english: event.text,
+        latencyLabel: `${event.sequence_number}`
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("Receiving end does not exist")) {
+        throw error;
+      }
+    }
   }
 
   if (event.event_type === "translation.final") {
-    await chrome.tabs.sendMessage(tabId, {
-      type: "overlay.caption",
-      english: event.original_text,
-      hindi: event.translated_text,
-      latencyLabel: `${event.sequence_number}`
-    });
+    await notifyCaption(event.original_text, event.translated_text);
+    try {
+      await chrome.tabs.sendMessage(tabId, {
+        type: "overlay.caption",
+        english: event.original_text,
+        hindi: event.translated_text,
+        latencyLabel: `${event.sequence_number}`
+      });
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("Receiving end does not exist")) {
+        throw error;
+      }
+    }
   }
 }
 
@@ -67,6 +154,8 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage | RealtimeEvent | 
       if (isPopupCommand(message) && message.type === "session.start") {
         await ensureOffscreenDocument();
         const tab = await getActiveMeetTab();
+        await stopExistingSession();
+        await ensureTabIsNotAlreadyCaptured(tab.id!);
         const token = await getFirebaseIdToken();
         activeSessionId = crypto.randomUUID();
 
@@ -90,6 +179,12 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage | RealtimeEvent | 
           status: "starting",
           detail: "Starting secure audio capture"
         } satisfies RuntimeMessage);
+        await persistPopupState({
+          status: "starting",
+          detail: "Starting secure audio capture",
+          lastEnglish: "",
+          lastHindi: ""
+        });
 
         await chrome.runtime.sendMessage({
           target: "offscreen",
@@ -108,10 +203,45 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage | RealtimeEvent | 
 
       if (isPopupCommand(message) && message.type === "session.stop") {
         await chrome.runtime.sendMessage({ target: "offscreen", command: "stop", sessionId: activeSessionId } satisfies OffscreenControlMessage);
+        activeSessionId = null;
         await notifyPopup({ type: "session.status", status: "stopped", detail: "Translation stopped" });
       }
 
       if (isRealtimeEvent(message)) {
+        if (message.event_type === "session.error") {
+          const isNonBlocking = message.code === "TRANSLATION_DELAYED";
+          await notifyPopup({
+            type: "session.status",
+            status: isNonBlocking ? "running" : "error",
+            detail: message.message
+          });
+        }
+
+        if (message.event_type === "session.started") {
+          await notifyPopup({
+            type: "session.status",
+            status: "running",
+            detail: "Listening for meeting audio"
+          });
+        }
+
+        if (message.event_type === "session.ended") {
+          activeSessionId = null;
+          await notifyPopup({
+            type: "session.status",
+            status: "stopped",
+            detail: "Translation stopped"
+          });
+        }
+
+        if (message.event_type === "tts.ready" && message.fallback_message) {
+          await notifyPopup({
+            type: "session.status",
+            status: "running",
+            detail: message.fallback_message
+          });
+        }
+
         const tab = await getActiveMeetTab();
         await sendToContent(tab.id!, message);
       }

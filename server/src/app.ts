@@ -1,7 +1,7 @@
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 
-import { buildSpeechToTextProvider, buildTextToSpeechProvider, buildTranslationProvider } from "./adapters/providerFactory";
+import { logProviderConfiguration, validateProviderConfiguration } from "./adapters/providerFactory";
 import { getEnv } from "./config/env";
 import { registerHealthRoutes } from "./routes/health";
 import { registerRealtimeRoutes } from "./routes/realtime";
@@ -9,6 +9,7 @@ import { initializeFirebaseAdmin } from "./services/firebaseAuth";
 
 export async function buildApp() {
   const env = getEnv();
+  validateProviderConfiguration(env);
   initializeFirebaseAdmin(env);
   const loggerConfig = env.NODE_ENV === "development"
     ? { level: env.LOG_LEVEL, transport: { target: "pino-pretty" } }
@@ -22,12 +23,11 @@ export async function buildApp() {
     origin: env.ALLOWED_ORIGINS.split(",")
   });
 
+  logProviderConfiguration(env, app.log);
+
   await registerHealthRoutes(app);
   await registerRealtimeRoutes(app, {
-    env,
-    sttProvider: buildSpeechToTextProvider(env),
-    translationProvider: buildTranslationProvider(env),
-    ttsProvider: buildTextToSpeechProvider(env)
+    env
   });
 
   return app;
