@@ -78,6 +78,14 @@ web_modules/
 .env.test.local
 .env.production.local
 .env.local
+*.local.env
+*.secret
+*.secrets
+service-account*.json
+firebase-admin*.json
+extension/dist
+server/dist
+shared/dist
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -134,3 +142,7 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+.env
+*.service-account.json
+service-account*.json

@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "VaaniBridge",
+  "version": "0.1.0",
+  "description": "Real-time English to Hindi meeting translation for Google Meet.",
+  "permissions": [
+    "activeTab",
+    "identity",
+    "offscreen",
+    "storage",
+    "tabCapture"
+  ],
+  "oauth2": {
+    "client_id": "YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+    "scopes": [
+      "openid",
+      "email",
+      "profile"
+    ]
+  },
+  "host_permissions": [
+    "https://meet.google.com/*",
+    "http://localhost:8080/*"
+  ],
+  "background": {
+    "service_worker": "assets/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "assets/content.js"
+      ]
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "offscreen.html"
+      ],
+      "matches": [
+        "https://meet.google.com/*"
+      ]
+    }
+  ]
+}
