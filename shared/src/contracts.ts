@@ -42,12 +42,14 @@ export interface TranslationEvent extends BaseRealtimeEvent {
   translated_text: string;
   confidence: number;
   glossary_terms: string[];
+  speaker_label?: string;
 }
 
 export interface TtsReadyEvent extends BaseRealtimeEvent {
   event_type: "tts.ready";
   translated_text: string;
   playback_mode: "audio" | "browser";
+  speaker_label?: string;
   audio_base64?: string;
   mime_type?: "audio/mpeg";
   fallback_message?: string;

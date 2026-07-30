@@ -25,6 +25,7 @@ export interface SessionCoordinatorDependencies {
 
 interface BufferedTranscript {
   texts: string[];
+  speakerLabel?: string;
   firstSequenceNumber: number;
   lastSequenceNumber: number;
   firstStartMs: number;
@@ -166,30 +167,52 @@ export class SessionCoordinator {
       return;
     }
 
-    this.seenSegmentIds.add(event.segment_id);
-    this.seenTranscriptFingerprints.add(transcriptFingerprint);
     const text = event.text.trim();
     if (!text) {
       return;
     }
 
+    this.seenSegmentIds.add(event.segment_id);
+    this.seenTranscriptFingerprints.add(transcriptFingerprint);
+
+    if (this.pendingBuffer && (this.pendingBuffer.speakerLabel ?? "") !== (event.speaker_label ?? "")) {
+      void this.flushPendingBuffer().then(() => {
+        this.seedPendingBuffer(event, text);
+        this.flushIfBufferIsReady();
+      });
+      return;
+    }
+
     if (!this.pendingBuffer) {
-      this.pendingBuffer = {
-        texts: [text],
-        firstSequenceNumber: event.sequence_number,
-        lastSequenceNumber: event.sequence_number,
-        firstStartMs: event.start_ms,
-        lastEndMs: event.end_ms,
-        confidenceTotal: event.confidence,
-        segmentIds: [event.segment_id],
-        sessionId: event.session_id
-      };
+      this.seedPendingBuffer(event, text);
     } else {
       this.pendingBuffer.texts.push(text);
       this.pendingBuffer.lastSequenceNumber = event.sequence_number;
       this.pendingBuffer.lastEndMs = event.end_ms;
       this.pendingBuffer.confidenceTotal += event.confidence;
       this.pendingBuffer.segmentIds.push(event.segment_id);
+    }
+
+    this.flushIfBufferIsReady();
+  }
+
+  private seedPendingBuffer(event: TranscriptEvent, text: string): void {
+    this.pendingBuffer = {
+      texts: [text],
+      ...(event.speaker_label ? { speakerLabel: event.speaker_label } : {}),
+      firstSequenceNumber: event.sequence_number,
+      lastSequenceNumber: event.sequence_number,
+      firstStartMs: event.start_ms,
+      lastEndMs: event.end_ms,
+      confidenceTotal: event.confidence,
+      segmentIds: [event.segment_id],
+      sessionId: event.session_id
+    };
+  }
+
+  private flushIfBufferIsReady(): void {
+    if (!this.pendingBuffer) {
+      return;
     }
 
     const combinedText = this.pendingBuffer.texts.join(" ").trim();
@@ -240,7 +263,7 @@ export class SessionCoordinator {
             source_language: "en",
             target_language: "hi"
           }),
-          message: detail === TEMPORARY_DELAY_MESSAGE ? TEMPORARY_DELAY_MESSAGE : "Translation temporarily delayed",
+          message: detail,
           code: "TRANSLATION_FAILED"
         });
       })
@@ -264,6 +287,7 @@ export class SessionCoordinator {
       }),
       text: buffer.texts.join(" ").trim(),
       confidence: buffer.confidenceTotal / buffer.texts.length,
+      ...(buffer.speakerLabel ? { speaker_label: buffer.speakerLabel } : {}),
       start_ms: buffer.firstStartMs,
       end_ms: buffer.lastEndMs
     };
@@ -311,6 +335,7 @@ export class SessionCoordinator {
       }),
       translated_text: translation.translated_text,
       playback_mode: tts.playbackMode,
+      ...(translation.speaker_label ? { speaker_label: translation.speaker_label } : {}),
       ...(tts.audioBase64 ? { audio_base64: tts.audioBase64 } : {}),
       ...(tts.mimeType ? { mime_type: tts.mimeType } : {}),
       ...(tts.fallbackMessage ? { fallback_message: tts.fallbackMessage } : {})

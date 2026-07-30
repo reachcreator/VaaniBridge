@@ -160,6 +160,15 @@ h2 {
   color: #64748b;
 }
 
+.captionSpeaker {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #7c3aed;
+}
+
 .captionBlock p {
   line-height: 1.45;
 }

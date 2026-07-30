@@ -38,7 +38,8 @@ export class GoogleTranslationProvider implements TranslationProvider {
       original_text: input.text,
       translated_text: translatedText,
       confidence: input.confidence,
-      glossary_terms: []
+      glossary_terms: [],
+      ...(input.speaker_label ? { speaker_label: input.speaker_label } : {})
     };
   }
 

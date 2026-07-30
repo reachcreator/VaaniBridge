@@ -12,6 +12,9 @@ interface DeepgramResultsMessage {
     alternatives: Array<{
       transcript?: string;
       confidence: number;
+      words?: Array<{
+        speaker?: number;
+      }>;
     }>;
   };
   metadata: {
@@ -46,6 +49,24 @@ interface DeepgramSpeechToTextProviderOptions {
   client?: LiveListenClient;
 }
 
+function getSpeakerLabel(words: Array<{ speaker?: number }> | undefined): string | undefined {
+  if (!words || words.length === 0) {
+    return undefined;
+  }
+
+  const counts = new Map<number, number>();
+  for (const word of words) {
+    if (typeof word.speaker !== "number") {
+      continue;
+    }
+
+    counts.set(word.speaker, (counts.get(word.speaker) ?? 0) + 1);
+  }
+
+  const dominantSpeaker = [...counts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0];
+  return typeof dominantSpeaker === "number" ? `Speaker ${dominantSpeaker + 1}` : undefined;
+}
+
 function toTranscriptEvent(
   chunk: AudioChunkEvent,
   text: string,
@@ -53,7 +74,8 @@ function toTranscriptEvent(
   confidence: number,
   startMs: number,
   endMs: number,
-  segmentId: string
+  segmentId: string,
+  speakerLabel?: string
 ): TranscriptEvent {
   return {
     session_id: chunk.session_id,
@@ -65,6 +87,7 @@ function toTranscriptEvent(
     created_at: new Date().toISOString(),
     text,
     confidence,
+    ...(speakerLabel ? { speaker_label: speakerLabel } : {}),
     start_ms: startMs,
     end_ms: endMs
   };
@@ -94,6 +117,7 @@ export class DeepgramSpeechToTextProvider implements SpeechToTextProvider {
       sample_rate: 48000,
       punctuate: true,
       interim_results: true,
+      diarize_model: "latest",
       endpointing: this.env.DEEPGRAM_ENDPOINTING_MS,
       smart_format: true
     });
@@ -117,6 +141,7 @@ export class DeepgramSpeechToTextProvider implements SpeechToTextProvider {
       if (!transcript) {
         return;
       }
+      const speakerLabel = getSpeakerLabel(alternative.words);
 
       const startMs = Math.max(0, Math.round(resultsMessage.start * 1000));
       const endMs = Math.max(startMs, Math.round((resultsMessage.start + resultsMessage.duration) * 1000));
@@ -136,7 +161,8 @@ export class DeepgramSpeechToTextProvider implements SpeechToTextProvider {
             alternative.confidence,
             startMs,
             endMs,
-            `${baseSegmentId}-final`
+            `${baseSegmentId}-final`,
+            speakerLabel
           )
         );
         return;
@@ -150,7 +176,8 @@ export class DeepgramSpeechToTextProvider implements SpeechToTextProvider {
           alternative.confidence,
           startMs,
           endMs,
-          `${baseSegmentId}-interim`
+          `${baseSegmentId}-interim`,
+          speakerLabel
         )
       );
     });

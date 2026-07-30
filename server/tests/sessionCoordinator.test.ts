@@ -22,7 +22,8 @@ function makeAudioChunk(sequenceNumber: number): AudioChunkEvent {
 function makeTranscript(
   sequenceNumber: number,
   text: string,
-  eventType: TranscriptEvent["event_type"] = "transcript.final"
+  eventType: TranscriptEvent["event_type"] = "transcript.final",
+  speakerLabel?: string
 ): TranscriptEvent {
   return {
     session_id: "session-1",
@@ -34,6 +35,7 @@ function makeTranscript(
     created_at: new Date().toISOString(),
     text,
     confidence: 0.95,
+    ...(speakerLabel ? { speaker_label: speakerLabel } : {}),
     start_ms: sequenceNumber * 1000,
     end_ms: sequenceNumber * 1000 + 400
   };
@@ -51,7 +53,8 @@ function makeTranslation(input: TranscriptEvent): TranslationEvent {
     original_text: input.text,
     translated_text: `हिंदी: ${input.text}`,
     confidence: input.confidence,
-    glossary_terms: []
+    glossary_terms: [],
+    ...(input.speaker_label ? { speaker_label: input.speaker_label } : {})
   };
 }
 
@@ -269,5 +272,46 @@ describe("SessionCoordinator", () => {
     await coordinator.ingest(makeAudioChunk(1));
 
     expect(translateFinalSegment).toHaveBeenCalledTimes(1);
+  });
+
+  it("flushes buffered text when the speaker changes and preserves the speaker label", async () => {
+    const send = vi.fn<(event: RealtimeEvent) => void>();
+    const translateFinalSegment = vi.fn(async (input: TranscriptEvent) => makeTranslation(input));
+
+    const coordinator = new SessionCoordinator({
+      logger: { error: vi.fn() } as never,
+      send,
+      translationBatchIntervalMs: 12000,
+      sttProvider: {
+        async createStream(handlers) {
+          return {
+            async pushChunk() {
+              handlers.onFinal(makeTranscript(1, "Good morning", "transcript.final", "Speaker 1"));
+              handlers.onFinal(makeTranscript(2, "Hello everyone.", "transcript.final", "Speaker 2"));
+            },
+            async close() {
+              return;
+            }
+          };
+        }
+      },
+      translationProvider: {
+        translateFinalSegment,
+        dispose: vi.fn(async () => undefined)
+      },
+      ttsProvider: {
+        synthesize: vi.fn(async () => ({ playbackMode: "browser" as const })),
+        dispose: vi.fn(async () => undefined)
+      }
+    });
+
+    await coordinator.attachStream();
+    await coordinator.ingest(makeAudioChunk(1));
+
+    await vi.waitFor(() => {
+      expect(translateFinalSegment).toHaveBeenCalledTimes(2);
+    });
+    expect(translateFinalSegment.mock.calls[0]?.[0].speaker_label).toBe("Speaker 1");
+    expect(translateFinalSegment.mock.calls[1]?.[0].speaker_label).toBe("Speaker 2");
   });
 });

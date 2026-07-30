@@ -13,7 +13,7 @@ const actionButtonStyle: CSSProperties = {
 };
 
 export function App() {
-  const { status, detail, lastEnglish, lastHindi, setCaption, setStatus } = usePopupStore();
+  const { status, detail, lastSpeakerLabel, lastEnglish, lastHindi, setCaption, setStatus } = usePopupStore();
   const isRunning = status === "running";
   const isStarting = status === "starting";
   const statusLabel = isRunning ? "Live" : status === "paused" ? "Paused" : status === "error" ? "Needs attention" : "Ready";
@@ -22,6 +22,7 @@ export function App() {
     void chrome.storage.local.get([
       "popupStatus",
       "popupDetail",
+      "popupLastSpeakerLabel",
       "popupLastEnglish",
       "popupLastHindi"
     ]).then((stored) => {
@@ -29,14 +30,14 @@ export function App() {
         setStatus(stored.popupStatus, stored.popupDetail);
       }
 
-      if (stored.popupLastEnglish || stored.popupLastHindi) {
-        setCaption(stored.popupLastEnglish ?? "", stored.popupLastHindi ?? "");
+      if (stored.popupLastSpeakerLabel || stored.popupLastEnglish || stored.popupLastHindi) {
+        setCaption(stored.popupLastSpeakerLabel ?? "", stored.popupLastEnglish ?? "", stored.popupLastHindi ?? "");
       }
     });
 
     const listener = (message: RuntimeMessage) => {
       if (message.type === "overlay.caption") {
-        setCaption(message.english, message.hindi ?? "");
+        setCaption(message.speakerLabel ?? "", message.english, message.hindi ?? "");
       }
 
       if (message.type === "session.status") {
@@ -107,10 +108,12 @@ export function App() {
         </div>
         <div className="captionBlock">
           <span className="captionLabel">English</span>
+          {lastSpeakerLabel ? <p className="captionSpeaker">{lastSpeakerLabel}</p> : null}
           <p>{lastEnglish || "Waiting for speech from the meeting tab."}</p>
         </div>
         <div className="captionBlock accent">
           <span className="captionLabel">Hindi</span>
+          {lastSpeakerLabel ? <p className="captionSpeaker">{lastSpeakerLabel}</p> : null}
           <p>{lastHindi || "Hindi translation will appear here."}</p>
         </div>
       </section>

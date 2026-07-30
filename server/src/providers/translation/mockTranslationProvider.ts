@@ -18,7 +18,8 @@ export class MockTranslationProvider implements TranslationProvider {
       original_text: input.text,
       translated_text: `हिंदी अनुवाद: ${input.text}`,
       confidence: Math.min(1, input.confidence),
-      glossary_terms: []
+      glossary_terms: [],
+      ...(input.speaker_label ? { speaker_label: input.speaker_label } : {})
     };
   }
 

@@ -8,12 +8,14 @@ let activeSessionId: string | null = null;
 async function persistPopupState(partial: {
   status?: "idle" | "starting" | "running" | "paused" | "stopped" | "error";
   detail?: string;
+  lastSpeakerLabel?: string;
   lastEnglish?: string;
   lastHindi?: string;
 }): Promise<void> {
   await chrome.storage.local.set({
     ...(partial.status ? { popupStatus: partial.status } : {}),
     ...(partial.detail ? { popupDetail: partial.detail } : {}),
+    ...(partial.lastSpeakerLabel !== undefined ? { popupLastSpeakerLabel: partial.lastSpeakerLabel } : {}),
     ...(partial.lastEnglish !== undefined ? { popupLastEnglish: partial.lastEnglish } : {}),
     ...(partial.lastHindi !== undefined ? { popupLastHindi: partial.lastHindi } : {})
   });
@@ -79,6 +81,7 @@ async function notifyPopup(message: RuntimeMessage): Promise<void> {
 
   if (message.type === "overlay.caption") {
     await persistPopupState({
+      lastSpeakerLabel: message.speakerLabel ?? "",
       lastEnglish: message.english,
       lastHindi: message.hindi ?? ""
     });
@@ -95,21 +98,23 @@ async function notifyPopup(message: RuntimeMessage): Promise<void> {
   }
 }
 
-async function notifyCaption(english: string, hindi = ""): Promise<void> {
+async function notifyCaption(english: string, hindi = "", speakerLabel = ""): Promise<void> {
   await notifyPopup({
     type: "overlay.caption",
     english,
+    ...(speakerLabel ? { speakerLabel } : {}),
     ...(hindi ? { hindi } : {})
   });
 }
 
 async function sendToContent(tabId: number, event: RealtimeEvent): Promise<void> {
   if (event.event_type === "transcript.final") {
-    await notifyCaption(event.text);
+    await notifyCaption(event.text, "", event.speaker_label ?? "");
     try {
       await chrome.tabs.sendMessage(tabId, {
         type: "overlay.caption",
         english: event.text,
+        ...(event.speaker_label ? { speakerLabel: event.speaker_label } : {}),
         latencyLabel: `${event.sequence_number}`
       });
     } catch (error) {
@@ -120,12 +125,13 @@ async function sendToContent(tabId: number, event: RealtimeEvent): Promise<void>
   }
 
   if (event.event_type === "translation.final") {
-    await notifyCaption(event.original_text, event.translated_text);
+    await notifyCaption(event.original_text, event.translated_text, event.speaker_label ?? "");
     try {
       await chrome.tabs.sendMessage(tabId, {
         type: "overlay.caption",
         english: event.original_text,
         hindi: event.translated_text,
+        ...(event.speaker_label ? { speakerLabel: event.speaker_label } : {}),
         latencyLabel: `${event.sequence_number}`
       });
     } catch (error) {
@@ -182,6 +188,7 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage | RealtimeEvent | 
         await persistPopupState({
           status: "starting",
           detail: "Starting secure audio capture",
+          lastSpeakerLabel: "",
           lastEnglish: "",
           lastHindi: ""
         });

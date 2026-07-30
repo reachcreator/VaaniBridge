@@ -1,7 +1,6 @@
 import {
   createBaseEvent,
   createEnvelope,
-  type AudioChunkEvent,
   type SessionEnvelope,
   type SessionStateEvent,
   type TtsReadyEvent
@@ -128,6 +127,10 @@ async function playAudioClip(source: string): Promise<void> {
 }
 
 async function speakWithBrowserTts(text: string): Promise<void> {
+  if (!chrome.tts?.speak) {
+    throw new Error("Browser TTS is unavailable in this extension context.");
+  }
+
   await new Promise<void>((resolve, reject) => {
     void chrome.tts.speak(text, {
       lang: "hi-IN", rate: 1, enqueue: false,
@@ -151,7 +154,9 @@ async function stopCaptureInternal(): Promise<void> {
   seenPlaybackSegments.clear();
   currentAudio?.pause();
   currentAudio = null;
-  chrome.tts.stop();
+  if (chrome.tts?.stop) {
+    chrome.tts.stop();
+  }
   processor?.disconnect();
   mediaStream?.getTracks().forEach((track) => track.stop());
   websocket?.close();

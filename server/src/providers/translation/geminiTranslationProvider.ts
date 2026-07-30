@@ -62,7 +62,7 @@ export class GeminiTranslationProvider implements TranslationProvider {
     this.logger = options.logger;
     this.now = options.now ?? (() => Date.now());
     this.sleep = options.sleep ?? ((ms) => this.defaultSleep(ms));
-    this.minRequestIntervalMs = Math.ceil(60000 / Math.max(1, Math.min(env.GEMINI_MAX_REQUESTS_PER_MINUTE, 4)));
+    this.minRequestIntervalMs = Math.ceil(60000 / Math.max(1, env.GEMINI_MAX_REQUESTS_PER_MINUTE));
   }
 
   async translateFinalSegment(
@@ -143,11 +143,12 @@ export class GeminiTranslationProvider implements TranslationProvider {
         return true;
       } catch (error) {
         if (this.disposed) {
-          item.reject(new Error(TEMPORARY_DELAY_MESSAGE));
+          item.reject(this.toUserFacingError(error));
           return true;
         }
 
-        if (!this.isRateLimitError(error) || attempt > this.env.TRANSLATION_MAX_RETRIES) {
+        const isRateLimitError = this.isRateLimitError(error);
+        if (!isRateLimitError) {
           this.logError(
             {
               segmentId: item.input.segment_id,
@@ -155,6 +156,19 @@ export class GeminiTranslationProvider implements TranslationProvider {
               reason: error instanceof Error ? error.message : "Unknown Gemini error"
             },
             "gemini translation failed"
+          );
+          item.reject(this.toUserFacingError(error));
+          return true;
+        }
+
+        if (attempt > this.env.TRANSLATION_MAX_RETRIES) {
+          this.logError(
+            {
+              segmentId: item.input.segment_id,
+              retryAttempt: attempt - 1,
+              reason: error instanceof Error ? error.message : "Unknown Gemini error"
+            },
+            "gemini translation failed after retry exhaustion"
           );
           item.reject(new Error(TEMPORARY_DELAY_MESSAGE));
           return true;
@@ -215,7 +229,8 @@ export class GeminiTranslationProvider implements TranslationProvider {
         original_text: input.text,
         translated_text: translatedText,
         confidence: input.confidence,
-        glossary_terms: []
+        glossary_terms: [],
+        ...(input.speaker_label ? { speaker_label: input.speaker_label } : {})
       };
     } finally {
       controller.abort();
@@ -244,6 +259,28 @@ export class GeminiTranslationProvider implements TranslationProvider {
     const delay = this.nextRequestAt - this.now();
     if (delay > 0) {
       await this.sleep(delay);
+    }
+  }
+
+  private toUserFacingError(error: unknown): Error {
+    if (!(error instanceof Error)) {
+      return new Error(TEMPORARY_DELAY_MESSAGE);
+    }
+
+    const extractedMessage = this.extractApiErrorMessage(error.message);
+    return new Error(extractedMessage ?? error.message);
+  }
+
+  private extractApiErrorMessage(message: string): string | undefined {
+    try {
+      const parsed = JSON.parse(message) as {
+        error?: {
+          message?: string;
+        };
+      };
+      return parsed.error?.message;
+    } catch {
+      return undefined;
     }
   }
 

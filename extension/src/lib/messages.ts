@@ -18,6 +18,7 @@ export interface OverlayCaptionMessage {
   type: "overlay.caption";
   english: string;
   hindi?: string;
+  speakerLabel?: string;
   latencyLabel?: string;
 }
 

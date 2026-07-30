@@ -6,11 +6,22 @@ import { GeminiTranslationProvider, TEMPORARY_DELAY_MESSAGE } from "../src/provi
 
 const baseEnv = {
   GEMINI_API_KEY: "test-key",
-  GEMINI_MODEL: "gemini-2.5-flash",
-  GEMINI_MAX_REQUESTS_PER_MINUTE: 4,
+  GEMINI_MODEL: "gemini-flash-latest",
+  GEMINI_MAX_REQUESTS_PER_MINUTE: 60,
   TRANSLATION_MAX_RETRIES: 3,
   PROVIDER_TIMEOUT_MS: 1000
 } as never;
+
+function makeEnv(overrides: Record<string, unknown> = {}): never {
+  return {
+    GEMINI_API_KEY: "test-key",
+    GEMINI_MODEL: "gemini-flash-latest",
+    GEMINI_MAX_REQUESTS_PER_MINUTE: 60,
+    TRANSLATION_MAX_RETRIES: 3,
+    PROVIDER_TIMEOUT_MS: 1000,
+    ...overrides
+  } as never;
+}
 
 function makeTranscript(sequence: number, text: string): TranscriptEvent {
   return {
@@ -36,7 +47,7 @@ describe("GeminiTranslationProvider", () => {
       .mockImplementationOnce(() => new Promise((resolve) => {
         resolveFirst = resolve;
       }))
-      .mockResolvedValueOnce({ text: "दूसरा" });
+      .mockResolvedValueOnce({ text: "doosra" });
 
     const provider = new GeminiTranslationProvider(baseEnv, {
       client: { models: { generateContent } },
@@ -54,13 +65,13 @@ describe("GeminiTranslationProvider", () => {
 
     expect(generateContent).toHaveBeenCalledTimes(1);
 
-    resolveFirst?.({ text: "पहला" });
+    resolveFirst?.({ text: "pehla" });
 
     const [first, second] = await Promise.all([firstPromise, secondPromise]);
 
     expect(generateContent).toHaveBeenCalledTimes(2);
-    expect(first.translated_text).toBe("पहला");
-    expect(second.translated_text).toBe("दूसरा");
+    expect(first.translated_text).toBe("pehla");
+    expect(second.translated_text).toBe("doosra");
     expect(first.segment_id).toBe("segment-1");
     expect(second.segment_id).toBe("segment-2");
   });
@@ -68,10 +79,10 @@ describe("GeminiTranslationProvider", () => {
   it("waits for the configured per-minute rate limit", async () => {
     let now = 0;
     const sleeps: number[] = [];
-    const provider = new GeminiTranslationProvider(baseEnv, {
+    const provider = new GeminiTranslationProvider(makeEnv({ GEMINI_MAX_REQUESTS_PER_MINUTE: 4 }), {
       client: {
         models: {
-          generateContent: vi.fn(async () => ({ text: "अनुवाद" }))
+          generateContent: vi.fn(async () => ({ text: "anuvaad" }))
         }
       },
       sleep: vi.fn(async (ms: number) => {
@@ -94,7 +105,7 @@ describe("GeminiTranslationProvider", () => {
       .mockRejectedValueOnce(Object.assign(new Error("429 RESOURCE_EXHAUSTED"), {
         statusDetails: [{ metadata: { retryDelay: "retry in 12s" } }]
       }))
-      .mockResolvedValueOnce({ text: "ठीक है" });
+      .mockResolvedValueOnce({ text: "theek hai" });
 
     const onDelay = vi.fn();
     const sleeps: number[] = [];
@@ -111,14 +122,14 @@ describe("GeminiTranslationProvider", () => {
 
     expect(onDelay).toHaveBeenCalledWith(TEMPORARY_DELAY_MESSAGE);
     expect(sleeps).toContain(12000);
-    expect(result.translated_text).toBe("ठीक है");
+    expect(result.translated_text).toBe("theek hai");
   });
 
   it("falls back to exponential backoff when the server omits retry metadata", async () => {
     const generateContent = vi
       .fn()
       .mockRejectedValueOnce(new Error("429 RESOURCE_EXHAUSTED"))
-      .mockResolvedValueOnce({ text: "फिर से" });
+      .mockResolvedValueOnce({ text: "phir se" });
 
     const sleeps: number[] = [];
     const provider = new GeminiTranslationProvider(baseEnv, {
@@ -139,8 +150,8 @@ describe("GeminiTranslationProvider", () => {
     const generateContent = vi
       .fn()
       .mockRejectedValueOnce(new Error("429 RESOURCE_EXHAUSTED retryDelay 10s"))
-      .mockResolvedValueOnce({ text: "पहला उत्तर" })
-      .mockResolvedValueOnce({ text: "दूसरा उत्तर" });
+      .mockResolvedValueOnce({ text: "pehla uttar" })
+      .mockResolvedValueOnce({ text: "doosra uttar" });
 
     const provider = new GeminiTranslationProvider(baseEnv, {
       client: { models: { generateContent } },
@@ -157,8 +168,8 @@ describe("GeminiTranslationProvider", () => {
       provider.translateFinalSegment(makeTranscript(2, "Second"))
     ]);
 
-    expect(first.translated_text).toBe("पहला उत्तर");
-    expect(second.translated_text).toBe("दूसरा उत्तर");
+    expect(first.translated_text).toBe("pehla uttar");
+    expect(second.translated_text).toBe("doosra uttar");
     expect(generateContent).toHaveBeenCalledTimes(3);
   });
 
@@ -178,5 +189,31 @@ describe("GeminiTranslationProvider", () => {
       TEMPORARY_DELAY_MESSAGE
     );
     expect(generateContent).toHaveBeenCalledTimes(4);
+  });
+
+  it("surfaces non-rate-limit API errors directly", async () => {
+    const provider = new GeminiTranslationProvider(baseEnv, {
+      client: {
+        models: {
+          generateContent: vi.fn(async () => {
+            throw new Error(
+              JSON.stringify({
+                error: {
+                  code: 404,
+                  message: "This model models/gemini-2.5-flash is no longer available to new users."
+                }
+              })
+            );
+          })
+        }
+      },
+      sleep: vi.fn(async () => undefined),
+      now: () => 0,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+    });
+
+    await expect(provider.translateFinalSegment(makeTranscript(1, "Fail"))).rejects.toThrow(
+      "This model models/gemini-2.5-flash is no longer available to new users."
+    );
   });
 });

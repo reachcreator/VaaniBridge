@@ -17,10 +17,13 @@ Required config in `.env`:
 | Variable | What to set |
 |---|---|
 | `VITE_API_BASE_URL` | `http://localhost:8080` (must match server port) |
-| `STT_PROVIDER_MODE` | `sarvam` or `deepgram` (not `mock`) |
-| `TRANSLATION_PROVIDER_MODE` | `sarvam` or `gemini` (not `mock`) |
-| `TTS_PROVIDER_MODE` | `sarvam` or `elevenlabs` (not `mock`) |
-| `SARVAM_API_KEY` | Your Sarvam API key |
+| `STT_PROVIDER_MODE` | `deepgram` (not `mock`) |
+| `TRANSLATION_PROVIDER_MODE` | `gemini` or `google` (not `mock`) |
+| `TTS_PROVIDER_MODE` | `elevenlabs`, `google`, or `browser` (not `mock`) |
+| `DEEPGRAM_API_KEY` | Your Deepgram API key |
+| `GEMINI_API_KEY` | Your Gemini API key when using `gemini` translation |
+| `ELEVENLABS_API_KEY` | Your ElevenLabs API key when using `elevenlabs` TTS |
+| `ELEVENLABS_VOICE_ID` | Your ElevenLabs voice ID when using `elevenlabs` TTS |
 | `ALLOW_UNAUTHENTICATED_DEV` | `true` for local dev (no Firebase login) |
 
 ### 2. Start the server
@@ -61,11 +64,11 @@ npm run build
 
 | Component | Providers | API Key Needed |
 |---|---|---|
-| **Speech-to-Text** | `sarvam`, `deepgram`, `mock` | Sarvam or Deepgram |
-| **Translation** | `sarvam`, `gemini`, `google`, `mock` | Sarvam or Gemini |
-| **Text-to-Speech** | `sarvam`, `elevenlabs`, `google`, `browser`, `mock` | Sarvam or ElevenLabs |
+| **Speech-to-Text** | `deepgram`, `mock` | Deepgram |
+| **Translation** | `gemini`, `google`, `mock` | Gemini or Google |
+| **Text-to-Speech** | `elevenlabs`, `google`, `browser`, `mock` | ElevenLabs or Google |
 
-Recommended for Hindi: Set all three to `sarvam` with a single `SARVAM_API_KEY`.
+Recommended for Hindi: Use `deepgram` for STT, `gemini` for translation, and `elevenlabs` for TTS.
 
 ## Troubleshooting
 

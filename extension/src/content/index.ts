@@ -35,6 +35,7 @@ chrome.runtime.onMessage.addListener((message: OverlayCaptionMessage) => {
   const overlay = ensureOverlay();
   overlay.innerHTML = `
     <div style="font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #67e8f9;">Live translation</div>
+    ${message.speakerLabel ? `<div style="margin-top: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #c4b5fd;">${message.speakerLabel}</div>` : ""}
     <div style="margin-top: 10px; font-size: 16px; line-height: 1.45;"><strong>EN</strong> ${message.english}</div>
     <div style="margin-top: 8px; font-size: 18px; line-height: 1.45; color: #fcd34d;"><strong>HI</strong> ${message.hindi ?? ""}</div>
   `;
