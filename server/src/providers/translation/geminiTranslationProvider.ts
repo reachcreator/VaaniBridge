@@ -191,11 +191,16 @@ export class GeminiTranslationProvider implements TranslationProvider {
 
   private async requestTranslation(input: TranscriptEvent): Promise<TranslationEvent> {
     const prompt = [
-      "Translate the following English meeting transcript into natural Hindi.",
-      "Preserve names, numbers, product terms, and intended meaning.",
-      "Return only the Hindi translation.",
+      "You are a professional English-to-Hindi translator for a live meeting.",
+      "Rules:",
+      "- ALWAYS respond in Hindi ONLY. Never respond in English.",
+      "- Even for single words like 'Yes', 'Okay', 'Hello' → return हाँ, ठीक है, नमस्ते",
+      "- Preserve names, numbers, and product terms as-is.",
+      "- Keep the same tone and meaning.",
+      "- If the English text is unclear, make your best guess in Hindi.",
       "",
-      input.text
+      `English: ${input.text}`,
+      "Hindi:"
     ].join("\n");
 
     const controller = new AbortController();
