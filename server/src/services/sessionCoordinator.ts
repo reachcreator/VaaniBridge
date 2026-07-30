@@ -36,6 +36,7 @@ interface BufferedTranscript {
 
 export class SessionCoordinator {
   private readonly seenSegmentIds = new Set<string>();
+  private readonly seenTranscriptFingerprints = new Set<string>();
   private readonly seenPlaybackIds = new Set<string>();
   private currentSequence = 0;
   private started = false;
@@ -78,6 +79,22 @@ export class SessionCoordinator {
       },
       onError: (error) => {
         this.deps.logger.error({ err: error }, "speech-to-text stream failed");
+        if (this.stopped || !this.started) {
+          return;
+        }
+
+        this.deps.send({
+          ...createBaseEvent({
+            session_id: this.pendingBuffer?.sessionId ?? "stt-session",
+            segment_id: "stt-error",
+            sequence_number: this.currentSequence,
+            event_type: "session.error",
+            source_language: "en",
+            target_language: "hi"
+          }),
+          message: error.message || "Speech recognition could not continue.",
+          code: "STT_STREAM_FAILED"
+        });
       }
     });
 
@@ -138,11 +155,19 @@ export class SessionCoordinator {
   }
 
   private bufferFinalTranscript(event: TranscriptEvent): void {
-    if (this.stopped || this.seenSegmentIds.has(event.segment_id)) {
+    const normalizedText = event.text.trim().replace(/\s+/gu, " ").toLowerCase();
+    const transcriptFingerprint = `${normalizedText}|${event.start_ms}|${event.end_ms}`;
+    if (
+      this.stopped
+      || this.seenSegmentIds.has(event.segment_id)
+      || !normalizedText
+      || this.seenTranscriptFingerprints.has(transcriptFingerprint)
+    ) {
       return;
     }
 
     this.seenSegmentIds.add(event.segment_id);
+    this.seenTranscriptFingerprints.add(transcriptFingerprint);
     const text = event.text.trim();
     if (!text) {
       return;

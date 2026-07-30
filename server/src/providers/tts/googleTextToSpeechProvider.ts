@@ -10,17 +10,20 @@ export class GoogleTextToSpeechProvider implements TextToSpeechProvider {
   constructor(private readonly env: AppEnv) {}
 
   async synthesize(input: TranslationEvent) {
-    const [response] = await this.client.synthesizeSpeech({
+    const responseTuple = await this.client.synthesizeSpeech({
       input: { text: input.translated_text },
       voice: {
-        languageCode: this.env.GOOGLE_TTS_LANGUAGE_CODE,
-        name: this.env.GOOGLE_TTS_VOICE_NAME
+        languageCode: this.env.GOOGLE_TTS_LANGUAGE_CODE ?? null,
+        name: this.env.GOOGLE_TTS_VOICE_NAME ?? null
       },
       audioConfig: {
         audioEncoding: this.env.GOOGLE_TTS_AUDIO_ENCODING,
         speakingRate: this.env.GOOGLE_TTS_SPEAKING_RATE
       }
-    });
+    } as never) as unknown as [{
+      audioContent?: Uint8Array | string | null;
+    }];
+    const [response] = responseTuple;
 
     const audioBuffer = response.audioContent;
     const audioBase64 = Buffer.isBuffer(audioBuffer)

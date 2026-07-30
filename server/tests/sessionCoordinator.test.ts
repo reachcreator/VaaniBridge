@@ -14,7 +14,8 @@ function makeAudioChunk(sequenceNumber: number): AudioChunkEvent {
     target_language: "hi",
     created_at: new Date().toISOString(),
     audio_base64: "AAA=",
-    chunk_duration_ms: 250
+    chunk_duration_ms: 250,
+    sample_rate_hz: 48000
   };
 }
 
@@ -227,5 +228,46 @@ describe("SessionCoordinator", () => {
 
     expect(send.mock.calls.filter(([event]) => event.event_type === "translation.final")).toHaveLength(1);
     expect(send.mock.calls.filter(([event]) => event.event_type === "tts.ready")).toHaveLength(1);
+  });
+
+  it("rejects duplicate final transcripts that repeat the same text and timestamps", async () => {
+    const send = vi.fn<(event: RealtimeEvent) => void>();
+    const translateFinalSegment = vi.fn(async (input: TranscriptEvent) => makeTranslation(input));
+
+    const coordinator = new SessionCoordinator({
+      logger: { error: vi.fn() } as never,
+      send,
+      translationBatchIntervalMs: 1,
+      sttProvider: {
+        async createStream(handlers) {
+          return {
+            async pushChunk() {
+              handlers.onFinal(makeTranscript(1, "Hello there."));
+              handlers.onFinal({
+                ...makeTranscript(2, " Hello   there. "),
+                start_ms: 1000,
+                end_ms: 1400
+              });
+            },
+            async close() {
+              return;
+            }
+          };
+        }
+      },
+      translationProvider: {
+        translateFinalSegment,
+        dispose: vi.fn(async () => undefined)
+      },
+      ttsProvider: {
+        synthesize: vi.fn(async () => ({ playbackMode: "browser" as const })),
+        dispose: vi.fn(async () => undefined)
+      }
+    });
+
+    await coordinator.attachStream();
+    await coordinator.ingest(makeAudioChunk(1));
+
+    expect(translateFinalSegment).toHaveBeenCalledTimes(1);
   });
 });

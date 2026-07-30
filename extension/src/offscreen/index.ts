@@ -137,14 +137,14 @@ async function playAudioClip(source: string): Promise<void> {
 
     void audio.play().catch((error) => {
       currentAudio = null;
-      reject(error);
+      reject(error instanceof Error ? error : new Error("Audio playback failed."));
     });
   });
 }
 
 async function speakWithBrowserTts(text: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    chrome.tts.speak(text, {
+    void chrome.tts.speak(text, {
       lang: "hi-IN",
       rate: 1,
       enqueue: false,
@@ -218,7 +218,8 @@ async function startCapture(streamId: string, idToken: string | null): Promise<v
         target_language: "hi"
       }),
       audio_base64: arrayBufferToBase64(pcm16.buffer),
-      chunk_duration_ms: Math.round((channelData.length / currentAudioContext.sampleRate) * 1000)
+      chunk_duration_ms: Math.round((channelData.length / currentAudioContext.sampleRate) * 1000),
+      sample_rate_hz: currentAudioContext.sampleRate
     };
 
     websocket.send(JSON.stringify(createEnvelope(payload, "client_event")));

@@ -74,13 +74,14 @@ export class GeminiTranslationProvider implements TranslationProvider {
     if (this.disposed) {
       throw new Error(TEMPORARY_DELAY_MESSAGE);
     }
+    const onDelay = options?.onDelay ? (message: string) => options.onDelay?.(message) : undefined;
 
     return new Promise<TranslationEvent>((resolve, reject) => {
       this.queue.push({
         input,
-        resolve,
-        reject,
-        onDelay: options?.onDelay
+        resolve: (value) => resolve(value),
+        reject: (error) => reject(error),
+        ...(onDelay ? { onDelay } : {})
       });
       this.logInfo(
         { queueSize: this.queue.length, segmentId: input.segment_id, sequenceNumber: input.sequence_number },
@@ -290,7 +291,8 @@ export class GeminiTranslationProvider implements TranslationProvider {
       const match = retryDelayMetadata.match(/(\d+(?:\.\d+)?)(ms|s)/i);
       if (match) {
         const amount = Number(match[1]);
-        return match[2].toLowerCase() === "ms" ? amount : amount * 1000;
+        const unit = match[2]?.toLowerCase();
+        return unit === "ms" ? amount : amount * 1000;
       }
     }
 
@@ -305,11 +307,11 @@ export class GeminiTranslationProvider implements TranslationProvider {
 
   private defaultSleep(ms: number): Promise<void> {
     return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        this.activeSleeps.delete(timeout);
+      const timer = setTimeout(() => {
+        this.activeSleeps.delete(timer);
         resolve();
       }, ms);
-      this.activeSleeps.add(timeout);
+      this.activeSleeps.add(timer);
     });
   }
 

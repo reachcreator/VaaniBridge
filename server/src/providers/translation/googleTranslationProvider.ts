@@ -11,13 +11,18 @@ export class GoogleTranslationProvider implements TranslationProvider {
 
   async translateFinalSegment(input: TranscriptEvent): Promise<TranslationEvent> {
     const parent = `projects/${this.env.GOOGLE_TRANSLATION_PROJECT_ID}/locations/${this.env.GOOGLE_TRANSLATION_LOCATION}`;
-    const [response] = await this.client.translateText({
+    const responseTuple = await this.client.translateText({
       parent,
       contents: [input.text],
       mimeType: "text/plain",
-      sourceLanguageCode: this.env.GOOGLE_TRANSLATION_SOURCE_LANGUAGE,
-      targetLanguageCode: this.env.GOOGLE_TRANSLATION_TARGET_LANGUAGE
-    });
+      sourceLanguageCode: this.env.GOOGLE_TRANSLATION_SOURCE_LANGUAGE ?? null,
+      targetLanguageCode: this.env.GOOGLE_TRANSLATION_TARGET_LANGUAGE ?? null
+    } as never) as unknown as [{
+      translations?: Array<{
+        translatedText?: string | null;
+      }>;
+    }];
+    const [response] = responseTuple;
 
     const translatedText = response.translations?.[0]?.translatedText ?? input.text;
 

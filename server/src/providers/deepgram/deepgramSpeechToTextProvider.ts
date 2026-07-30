@@ -1,4 +1,4 @@
-import { DeepgramClient, type ListenV1Results } from "@deepgram/sdk";
+import { DeepgramClient } from "@deepgram/sdk";
 import type { AudioChunkEvent, TranscriptEvent } from "@vaanibridge/shared";
 
 import type { AppEnv } from "../../config/env";
@@ -6,8 +6,24 @@ import type { SpeechToTextProvider, SpeechToTextStream, SpeechToTextStreamHandle
 
 const KEEPALIVE_INTERVAL_MS = 5000;
 
+interface DeepgramResultsMessage {
+  type: string;
+  channel: {
+    alternatives: Array<{
+      transcript?: string;
+      confidence: number;
+    }>;
+  };
+  metadata: {
+    request_id: string;
+  };
+  start: number;
+  duration: number;
+  is_final: boolean;
+}
+
 interface LiveSocket {
-  on(event: "message", callback: (message: ListenV1Results | { type: string }) => void): void;
+  on(event: "message", callback: (message: DeepgramResultsMessage | { type: string }) => void): void;
   on(event: "error", callback: (error: Error) => void): void;
   connect(): LiveSocket;
   waitForOpen(): Promise<unknown>;
@@ -90,22 +106,28 @@ export class DeepgramSpeechToTextProvider implements SpeechToTextProvider {
         return;
       }
 
-      const alternative = message.channel.alternatives[0];
+      const resultsMessage = message as DeepgramResultsMessage;
+
+      const alternative = resultsMessage.channel.alternatives[0];
+      if (!alternative) {
+        return;
+      }
+
       const transcript = alternative?.transcript?.trim();
       if (!transcript) {
         return;
       }
 
-      const startMs = Math.max(0, Math.round(message.start * 1000));
-      const endMs = Math.max(startMs, Math.round((message.start + message.duration) * 1000));
+      const startMs = Math.max(0, Math.round(resultsMessage.start * 1000));
+      const endMs = Math.max(startMs, Math.round((resultsMessage.start + resultsMessage.duration) * 1000));
       const baseSegmentId = [
         lastChunk.session_id,
-        message.metadata.request_id,
+        resultsMessage.metadata.request_id,
         startMs,
         endMs
       ].join("-");
 
-      if (message.is_final) {
+      if (resultsMessage.is_final) {
         handlers.onFinal(
           toTranscriptEvent(
             lastChunk,

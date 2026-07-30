@@ -24,6 +24,7 @@ export interface AudioChunkEvent extends BaseRealtimeEvent {
   event_type: "audio.chunk";
   audio_base64: string;
   chunk_duration_ms: number;
+  sample_rate_hz: number;
 }
 
 export interface TranscriptEvent extends BaseRealtimeEvent {
