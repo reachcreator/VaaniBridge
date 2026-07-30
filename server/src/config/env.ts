@@ -24,7 +24,7 @@ const envSchema = z.object({
   DEEPGRAM_LANGUAGE: z.string().min(1).default("en"),
   DEEPGRAM_ENDPOINTING_MS: z.coerce.number().int().positive().default(300),
   GEMINI_API_KEY: z.string().min(1).optional(),
-  GEMINI_MODEL: z.string().min(1).default("gemini-flash-latest"),
+  GEMINI_MODEL: z.string().min(1).default("gemini-2.0-flash"),
   GEMINI_MAX_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
   TRANSLATION_BATCH_INTERVAL_MS: z.coerce.number().int().positive().default(400),
   TRANSLATION_MAX_RETRIES: z.coerce.number().int().positive().default(3),
