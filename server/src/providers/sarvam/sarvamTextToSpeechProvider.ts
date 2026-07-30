@@ -7,6 +7,7 @@ import { isMaleSpeaker, isFemaleSpeaker } from "./constants";
 
 interface TtsResponse {
   audio?: string;
+  audios?: string[];
   request_id?: string;
 }
 
@@ -49,8 +50,10 @@ export class SarvamTextToSpeechProvider implements TextToSpeechProvider {
         }
 
         const data = await res.json() as TtsResponse;
-        if (data.audio) {
-          return { playbackMode: "audio" as const, audioBase64: data.audio, mimeType: "audio/mpeg" as const };
+        // Sarvam returns audio in 'audios' array or 'audio' string
+        const audioData = data.audios?.[0] || data.audio;
+        if (audioData) {
+          return { playbackMode: "audio" as const, audioBase64: audioData, mimeType: "audio/mpeg" as const };
         }
         return { playbackMode: "browser" as const, fallbackMessage: "No audio in TTS response" };
       } finally { clearTimeout(timeout); }
