@@ -3,6 +3,9 @@ import type { FastifyBaseLogger } from "fastify";
 import type { AppEnv } from "../config/env";
 import { DeepgramSpeechToTextProvider } from "../providers/deepgram/deepgramSpeechToTextProvider";
 import { MockSpeechToTextProvider } from "../providers/deepgram/mockSpeechToTextProvider";
+import { SarvamSpeechToTextProvider } from "../providers/sarvam/sarvamSpeechToTextProvider";
+import { SarvamTextToSpeechProvider } from "../providers/sarvam/sarvamTextToSpeechProvider";
+import { SarvamTranslationProvider } from "../providers/sarvam/sarvamTranslationProvider";
 import { GeminiTranslationProvider } from "../providers/translation/geminiTranslationProvider";
 import { GoogleTranslationProvider } from "../providers/translation/googleTranslationProvider";
 import { MockTranslationProvider } from "../providers/translation/mockTranslationProvider";
@@ -15,6 +18,10 @@ import type { SpeechToTextProvider, TextToSpeechProvider, TranslationProvider } 
 export function buildSpeechToTextProvider(env: AppEnv): SpeechToTextProvider {
   if (env.STT_PROVIDER_MODE === "deepgram") {
     return new DeepgramSpeechToTextProvider(env);
+  }
+
+  if (env.STT_PROVIDER_MODE === "sarvam") {
+    return new SarvamSpeechToTextProvider(env);
   }
 
   return new MockSpeechToTextProvider();
@@ -30,6 +37,10 @@ export function buildTranslationProvider(
 
   if (env.TRANSLATION_PROVIDER_MODE === "gemini") {
     return new GeminiTranslationProvider(env, logger ? { logger } : {});
+  }
+
+  if (env.TRANSLATION_PROVIDER_MODE === "sarvam") {
+    return new SarvamTranslationProvider(env, { logger });
   }
 
   return new MockTranslationProvider();
@@ -48,7 +59,30 @@ export function buildTextToSpeechProvider(env: AppEnv): TextToSpeechProvider {
     return new BrowserTextToSpeechProvider();
   }
 
+  if (env.TTS_PROVIDER_MODE === "sarvam") {
+    return new SarvamTextToSpeechProvider(env);
+  }
+
   return new MockTextToSpeechProvider();
+}
+
+export function getTtsSpeakerForLabel(env: AppEnv, speakerLabel: string | undefined): string {
+  // Use speaker-aware voices: male speakers use male TTS voice, female use female
+  if (!speakerLabel) return env.SARVAM_TTS_SPEAKER;
+
+  const lower = speakerLabel.toLowerCase();
+  // Sarvam male speakers: amartya, arjun (varies by model)
+  const maleKeywords = ["speaker_1", "speaker 1", "speaker1", "male"];
+  const femaleKeywords = ["speaker_2", "speaker 2", "speaker2", "female"];
+
+  if (maleKeywords.some((k) => lower.startsWith(k) || lower.includes(k))) {
+    return env.SARVAM_TTS_MALE_SPEAKER;
+  }
+  if (femaleKeywords.some((k) => lower.startsWith(k) || lower.includes(k))) {
+    return env.SARVAM_TTS_FEMALE_SPEAKER;
+  }
+
+  return env.SARVAM_TTS_SPEAKER;
 }
 
 export function validateProviderConfiguration(env: AppEnv): void {
@@ -56,8 +90,20 @@ export function validateProviderConfiguration(env: AppEnv): void {
     throw new Error("DEEPGRAM_API_KEY is required when STT_PROVIDER_MODE=deepgram");
   }
 
+  if (env.STT_PROVIDER_MODE === "sarvam" && !env.SARVAM_API_KEY) {
+    throw new Error("SARVAM_API_KEY is required when STT_PROVIDER_MODE=sarvam");
+  }
+
   if (env.TRANSLATION_PROVIDER_MODE === "gemini" && !env.GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY is required when TRANSLATION_PROVIDER_MODE=gemini");
+  }
+
+  if (env.TRANSLATION_PROVIDER_MODE === "sarvam" && !env.SARVAM_API_KEY) {
+    throw new Error("SARVAM_API_KEY is required when TRANSLATION_PROVIDER_MODE=sarvam");
+  }
+
+  if (env.TTS_PROVIDER_MODE === "sarvam" && !env.SARVAM_API_KEY) {
+    throw new Error("SARVAM_API_KEY is required when TTS_PROVIDER_MODE=sarvam");
   }
 
   if (env.TRANSLATION_PROVIDER_MODE === "google") {
@@ -100,8 +146,8 @@ export function logProviderConfiguration(
   env: AppEnv,
   logger: Pick<FastifyBaseLogger, "info">
 ): void {
-  logger.info(`STT provider: ${env.STT_PROVIDER_MODE}`);
+  logger.info(`STT provider: ${env.STT_PROVIDER_MODE}${env.SARVAM_STT_ENABLE_DIARIZATION ? " (diarization on)" : ""}`);
   logger.info(`Translation provider: ${env.TRANSLATION_PROVIDER_MODE}`);
   logger.info(`TTS provider: ${env.TTS_PROVIDER_MODE}`);
-  logger.info("TTS fallback: browser");
+  logger.info(`TTS speakers: female=${env.SARVAM_TTS_FEMALE_SPEAKER}, male=${env.SARVAM_TTS_MALE_SPEAKER}`);
 }

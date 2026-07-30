@@ -12,7 +12,7 @@ import { TEMPORARY_DELAY_MESSAGE } from "../providers/translation/geminiTranslat
 import type { TextToSpeechProvider, TranslationProvider, SpeechToTextProvider } from "../types/providers";
 
 const SENTENCE_END_PATTERN = /[.!?]\s*$|[।]\s*$/u;
-const MAX_BUFFER_CHARACTERS = 240;
+const MAX_BUFFER_CHARACTERS = 60;
 
 export interface SessionCoordinatorDependencies {
   sttProvider: SpeechToTextProvider;
