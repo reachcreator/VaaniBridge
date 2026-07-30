@@ -1,29 +1,102 @@
 # VaaniBridge
 
-Phase 0 technical spike for a Chrome extension and Fastify backend that can
-capture Google Meet tab audio, stream it securely, and render live captions
-without storing raw meeting audio by default.
+Real-time English to Hindi meeting translation for Google Meet.
+
+Chrome extension + Fastify backend that captures tab audio, transcribes it, translates to Hindi, and shows live captions with optional audio playback.
+
+## Quick Start
+
+### 1. Setup environment
+
+```bash
+# Copy env file and fill in your API keys
+cp env.example .env
+```
+
+Required config in `.env`:
+| Variable | What to set |
+|---|---|
+| `VITE_API_BASE_URL` | `http://localhost:8080` (must match server port) |
+| `STT_PROVIDER_MODE` | `sarvam` or `deepgram` (not `mock`) |
+| `TRANSLATION_PROVIDER_MODE` | `sarvam` or `gemini` (not `mock`) |
+| `TTS_PROVIDER_MODE` | `sarvam` or `elevenlabs` (not `mock`) |
+| `SARVAM_API_KEY` | Your Sarvam API key |
+| `ALLOW_UNAUTHENTICATED_DEV` | `true` for local dev (no Firebase login) |
+
+### 2. Start the server
+
+```bash
+cd server
+npm install
+npm run dev
+# Server starts on http://localhost:8080
+```
+
+### 3. Build the extension
+
+```bash
+cd extension
+npm install
+npm run build
+# Built files go to extension/dist/
+```
+
+### 4. Load the extension in Chrome
+
+1. Open `chrome://extensions`
+2. Enable **Developer mode**
+3. Click **Load unpacked**
+4. Select **`extension/dist/`** folder (not `extension/`)
+
+> ⚠️ Always load from `extension/dist/` after building. Loading from `extension/` directly won't work because the TypeScript source files need to be compiled first.
+
+### 5. Use it
+
+1. Open **Google Meet** (`https://meet.google.com/*`)
+2. Click the VaaniBridge icon in the toolbar
+3. Sign in (or skip if `ALLOW_UNAUTHENTICATED_DEV=true`)
+4. Click **Start** — captions appear in the bottom-left
+
+## Provider Options
+
+| Component | Providers | API Key Needed |
+|---|---|---|
+| **Speech-to-Text** | `sarvam`, `deepgram`, `mock` | Sarvam or Deepgram |
+| **Translation** | `sarvam`, `gemini`, `google`, `mock` | Sarvam or Gemini |
+| **Text-to-Speech** | `sarvam`, `elevenlabs`, `google`, `browser`, `mock` | Sarvam or ElevenLabs |
+
+Recommended for Hindi: Set all three to `sarvam` with a single `SARVAM_API_KEY`.
+
+## Troubleshooting
+
+**No captions appear:**
+- Check the extension was loaded from `extension/dist/` (not `extension/`)
+- Verify server is running on port 8080
+- Check `VITE_API_BASE_URL` in `.env` matches the server port (8080)
+- Rebuild after `.env` changes: `cd extension && npm run build`
+- Check Chrome DevTools console for errors
+
+**No audio detected / fake transcripts:**
+- Verify `STT_PROVIDER_MODE` is NOT set to `mock` in `.env`
+- Verify the API key is valid
+
+**WebSocket connection fails:**
+- Make sure server is running: `curl http://localhost:8080/health`
+- Check port in `VITE_API_BASE_URL` matches server port
+- Rebuild extension after changing `.env`
 
 ## Workspace
 
-- `extension/` Manifest V3 React extension
-- `server/` Fastify realtime backend
-- `shared/` shared contracts and helpers
+- `extension/` — Manifest V3 Chrome extension (React)
+- `server/` — Fastify realtime backend
+- `shared/` — Shared TypeScript contracts and helpers
 
 ## Commands
 
 ```bash
-npm install
-npm run lint
-npm run typecheck
-npm run test
-npm run build
+npm install          # Install all workspace deps
+npm run build        # Build all packages
+npm run test         # Run tests
+npm run lint         # Lint all packages
+npm run typecheck    # TypeScript checks
 ```
-
-## Notes
-
-- This implementation starts with Phase 0 as required.
-- Voice cloning, outgoing virtual microphone audio, and persistent transcript
-  storage are intentionally excluded.
-- Google account login is scoped to Firebase-compatible identity only and must
-  not request Gmail mailbox permissions.

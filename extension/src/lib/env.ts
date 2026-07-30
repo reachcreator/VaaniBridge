@@ -1,5 +1,5 @@
 export const extensionEnv = {
-  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8081",
+  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8080",
   websocketPath: "/v1/realtime",
   firebase: {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "",
