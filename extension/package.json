@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && powershell -Command \"Copy-Item manifest.json dist/manifest.json\"",
+    "build": "vite build && node scripts/copy-manifest.mjs",
     "dev": "vite build --watch",
     "lint": "eslint \"src/**/*.{ts,tsx}\"",
     "test": "vitest run --environment jsdom",
