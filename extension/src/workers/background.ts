@@ -253,6 +253,18 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage | RealtimeEvent | 
         await sendToContent(tab.id!, message);
       }
 
+      // Forward TTS playing status to the Meet tab overlay
+      if (typeof message === "object" && message !== null && (message as { type?: string }).type === "tts.status") {
+        const tab = await getActiveMeetTab();
+        try {
+          await chrome.tabs.sendMessage(tab.id!, message);
+        } catch (error) {
+          if (!(error instanceof Error) || !error.message.includes("Receiving end does not exist")) {
+            throw error;
+          }
+        }
+      }
+
       sendResponse({ ok: true });
     } catch (error) {
       const detail = error instanceof Error ? error.message : "Unknown extension failure";

@@ -102,10 +102,20 @@ async function processPlaybackQueue(): Promise<void> {
     while (playbackQueue.length > 0) {
       const event = playbackQueue.shift();
       if (!event) continue;
-      if (event.playback_mode === "browser" || !event.audio_base64 || !event.mime_type) {
-        await speakWithBrowserTts(event.translated_text);
-      } else {
-        await playAudioClip(`data:${event.mime_type};base64,${event.audio_base64}`);
+      void chrome.runtime.sendMessage({ type: "tts.status", playing: true });
+      try {
+        if (event.playback_mode === "browser" || !event.audio_base64) {
+          await speakWithBrowserTts(event.translated_text);
+        } else {
+          try {
+            await playAudioClip(event.audio_base64, event.mime_type);
+          } catch {
+            // Audio playback failed — fall back to browser TTS
+            await speakWithBrowserTts(event.translated_text);
+          }
+        }
+      } finally {
+        void chrome.runtime.sendMessage({ type: "tts.status", playing: false });
       }
     }
   } finally {
@@ -113,7 +123,23 @@ async function processPlaybackQueue(): Promise<void> {
   }
 }
 
-async function playAudioClip(source: string): Promise<void> {
+function detectAudioMime(base64: string): string {
+  try {
+    // Decode first 12 bytes to detect format
+    const raw = atob(base64.slice(0, 16));
+    if (raw.startsWith("RIFF") && raw.slice(8, 12) === "WAVE") return "audio/wav";
+    if (raw.charCodeAt(0) === 0x49 && raw.charCodeAt(1) === 0x44 && raw.charCodeAt(2) === 0x33) return "audio/mpeg"; // ID3
+    const firstByte = raw.charCodeAt(0);
+    if ((firstByte & 0xff) === 0xff) return "audio/mpeg"; // MP3 frame sync
+    return "audio/mpeg";
+  } catch {
+    return "audio/mpeg";
+  }
+}
+
+async function playAudioClip(base64Audio: string, mimeType?: string): Promise<void> {
+  const mime = mimeType ?? detectAudioMime(base64Audio);
+  const source = `data:${mime};base64,${base64Audio}`;
   await new Promise<void>((resolve, reject) => {
     const audio = new Audio(source);
     currentAudio = audio;

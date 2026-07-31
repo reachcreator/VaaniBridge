@@ -28,4 +28,9 @@ export interface SessionStatusMessage {
   detail: string;
 }
 
-export type RuntimeMessage = ExtensionCommand | OverlayCaptionMessage | SessionStatusMessage;
+export interface TtsStatusMessage {
+  type: "tts.status";
+  playing: boolean;
+}
+
+export type RuntimeMessage = ExtensionCommand | OverlayCaptionMessage | SessionStatusMessage | TtsStatusMessage;

@@ -1,9 +1,10 @@
 :root {
-  color: #0f172a;
+  color: #e8edf4;
   background:
-    radial-gradient(circle at top right, rgba(14, 165, 233, 0.16), transparent 30%),
-    linear-gradient(180deg, #fffdf8 0%, #f4f7fb 100%);
-  font-family: "Segoe UI", sans-serif;
+    radial-gradient(circle at top right, rgba(255, 153, 51, 0.14), transparent 30%),
+    radial-gradient(circle at bottom left, rgba(30, 58, 138, 0.3), transparent 40%),
+    linear-gradient(180deg, #0b1426 0%, #0d1520 100%);
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
 body {
@@ -14,117 +15,125 @@ body {
 .shell {
   padding: 18px;
   width: 360px;
+  display: grid;
+  gap: 14px;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  box-shadow: 0 8px 20px rgba(255, 153, 51, 0.25);
 }
 
 .eyebrow {
   margin: 0;
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  color: #0b7285;
-  font-size: 12px;
+  color: #ffb88a;
+  font-size: 11px;
+  font-weight: 600;
 }
 
-h1,
-h2,
-p {
-  margin: 0;
-}
+h1, h2, p { margin: 0; }
 
 h1 {
-  margin-top: 6px;
-  font-size: 32px;
-  line-height: 1;
+  margin-top: 2px;
+  font-size: 26px;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #ffb88a, #ff8a4c);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
-h2 {
-  font-size: 18px;
-}
+h2 { font-size: 15px; font-weight: 600; }
 
 .status {
-  margin-top: 10px;
-  color: #425466;
-  line-height: 1.45;
+  color: #8ba5c2;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 0 2px;
 }
 
-.hero {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+.status-error {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  border-radius: 10px;
+  padding: 8px 10px;
 }
 
 .pill {
   border-radius: 999px;
-  padding: 8px 12px;
-  font-size: 12px;
+  padding: 6px 10px;
+  font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
-  background: #e2e8f0;
-  color: #334155;
+  background: rgba(34, 52, 73, 0.5);
+  color: #aec2d8;
 }
 
-.pill-running {
-  background: #dcfce7;
-  color: #166534;
-}
+.pill-running { background: rgba(34, 197, 94, 0.15); color: #6ee7a0; }
+.pill-starting, .pill-paused { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+.pill-error { background: rgba(239, 68, 68, 0.15); color: #fca5a5; }
 
-.pill-starting,
-.pill-paused {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.pill-error {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.panel {
-  margin-top: 18px;
+.panel, .card {
+  background: rgba(14, 24, 36, 0.88);
+  border: 1px solid rgba(34, 52, 73, 0.35);
+  border-radius: 18px;
   padding: 14px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.84);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.25);
 }
 
-.primaryButton,
-.secondaryButton,
-.ghostButton {
-  width: 100%;
-}
+.primaryButton, .secondaryButton, .ghostButton { width: 100%; }
 
 .primaryButton {
-  background: linear-gradient(135deg, #0f766e 0%, #0b7285 100%);
-  color: #f8fafc;
-  font-size: 18px;
-  padding: 14px;
+  background: linear-gradient(135deg, #ff8a4c, #ff6b4a);
+  color: #fff;
+  font-size: 16px;
+  padding: 13px;
+  border: none;
+  border-radius: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s;
 }
+.primaryButton:hover { opacity: 0.9; }
+.primaryButton:disabled { opacity: 0.4; cursor: default; }
 
 .secondaryButton {
-  background: #fbbf24;
-  color: #1f2937;
+  background: rgba(30, 58, 138, 0.5);
+  color: #9dbff5;
+  border: 1px solid rgba(59, 91, 219, 0.3);
 }
+.secondaryButton:disabled { opacity: 0.35; cursor: default; }
 
 .ghostButton {
-  background: #eef2f7;
-  color: #0f172a;
+  background: rgba(34, 52, 73, 0.4);
+  color: #aec2d8;
+  border: 1px solid rgba(42, 65, 90, 0.25);
 }
 
 .actionRow {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  gap: 10px;
+  gap: 8px;
   margin-top: 10px;
-}
-
-.card {
-  margin-top: 16px;
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 20px;
-  padding: 14px;
-  box-shadow: 0 14px 35px rgba(15, 23, 42, 0.08);
 }
 
 .cardHeader {
@@ -134,47 +143,48 @@ h2 {
   gap: 12px;
 }
 
-.hint {
-  color: #64748b;
-  font-size: 12px;
-}
+.hint { color: #6f8aa8; font-size: 11px; }
 
 .captionBlock {
-  margin-top: 12px;
-  padding: 12px;
-  border-radius: 14px;
-  background: #f8fafc;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(8, 15, 24, 0.6);
+  border: 1px solid rgba(34, 52, 73, 0.2);
 }
 
 .captionBlock.accent {
-  background: #fff7ed;
+  background: rgba(255, 153, 51, 0.06);
+  border-color: rgba(255, 153, 51, 0.15);
 }
 
 .captionLabel {
   display: inline-block;
-  margin-bottom: 6px;
-  font-size: 12px;
+  margin-bottom: 5px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #64748b;
+  color: #6f8aa8;
 }
 
 .captionSpeaker {
-  margin-bottom: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #7c3aed;
+  margin-bottom: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #c4b5fd;
 }
 
 .captionBlock p {
-  line-height: 1.45;
+  line-height: 1.5;
+  font-size: 13px;
+  color: #dbe6f4;
 }
 
 .checklist p {
-  margin-top: 8px;
-  color: #475569;
-  line-height: 1.45;
+  margin-top: 6px;
+  color: #8ba5c2;
+  line-height: 1.5;
+  font-size: 12px;
 }
